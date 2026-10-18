@@ -1084,8 +1084,8 @@ tccutil reset Accessibility com.abueammar.tinycast.dev 2>/dev/null || true
 ```
 
 - Launches with every store directory absent: no crash, no hang; onboarding runs
-- With no saved app language, onboarding uses the primary system language if supported, otherwise
-  English; a saved language stays unchanged on relaunch
+- Follow System uses macOS’s preferred supported language in onboarding and Settings. Change the
+  system language and relaunch to verify that an explicit app language stays selected.
 - The onboarding intro dims only the display where the wizard opens. The window is revealed from
   the logo, at the launcher's default position on that display. The soft circular edge is the only
   part of the window that fades. The logo stays visible throughout. The menu bar and the desktop

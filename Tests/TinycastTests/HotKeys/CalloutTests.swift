@@ -142,7 +142,7 @@ struct CalloutTests {
 
     // MARK: Localized instructions
 
-    @Test(arguments: instructions, AppLanguage.allCases)
+    @Test(arguments: instructions, LanguageTests.shippedLanguages)
     func anInstructionFitsTwoLines(_ key: String, _ language: AppLanguage) throws {
         let table = try #require(Bundle.main.url(forResource: language.rawValue, withExtension: "lproj"))
         let label = try #require(Bundle(url: table)).localizedString(forKey: key, value: nil, table: nil)

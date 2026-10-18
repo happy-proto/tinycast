@@ -7,7 +7,6 @@ struct LanguageTests {
     struct Reading: CustomTestStringConvertible, Sendable {
         let testDescription: String
         let stored: [String]?
-        var system: [String] = []
         let language: AppLanguage
     }
 
@@ -20,16 +19,8 @@ struct LanguageTests {
     }
 
     static let readings = [
-        Reading(testDescription: "nothing stored", stored: nil, language: .english),
-        Reading(testDescription: "an empty list", stored: [], language: .english),
-        Reading(testDescription: "a fresh installation", stored: nil, system: ["fr-FR"], language: .french),
-        Reading(
-            testDescription: "an unsupported system language", stored: nil, system: ["it-IT", "fr-FR"],
-            language: .english),
-        Reading(
-            testDescription: "a stored choice over the system", stored: ["de"], system: ["fr-FR"],
-            language: .german),
-        Reading(testDescription: "an empty stored choice", stored: [], system: ["fr-FR"], language: .english),
+        Reading(testDescription: "nothing stored", stored: nil, language: .system),
+        Reading(testDescription: "an empty list", stored: [], language: .system),
         Reading(testDescription: "de-DE", stored: ["de-DE"], language: .german),
         Reading(testDescription: "pt-BR", stored: ["pt-BR"], language: .portuguese),
         Reading(testDescription: "pt-PT", stored: ["pt-PT"], language: .portuguese),
@@ -124,21 +115,31 @@ struct LanguageTests {
     @Test(arguments: readings)
     func aStoredListReadsBackAsItsChoice(_ reading: Reading) {
         #expect(
-            AppLanguage(storedPreferences: reading.stored, systemPreferences: reading.system)
+            AppLanguage(storedPreferences: reading.stored)
                 == reading.language)
     }
 
-    @Test(arguments: AppLanguage.allCases)
-    func aFreshInstallationSupportsEachLanguage(_ language: AppLanguage) {
-        #expect(AppLanguage(storedPreferences: nil, systemPreferences: [language.rawValue]) == language)
+    @Test func systemLanguageFollowsPreferences() {
+        #expect(AppLanguage.system.localization(systemLanguages: ["zh-Hans-CN", "en"]) == "zh-Hans")
+        #expect(AppLanguage.system.localization(systemLanguages: ["it"]) == "en")
+        #expect(AppLanguage.english.localization(systemLanguages: ["zh-Hans"]) == "en")
+        let domain = "tinycast-language-tests-\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(AppLanguage.chineseSimplified.storedPreferences, forKey: "AppleLanguages")
+        #expect(defaults.persistentDomain(forName: domain)?["AppleLanguages"] as? [String] == ["zh-Hans"])
+        defaults.set(AppLanguage.system.storedPreferences, forKey: "AppleLanguages")
+        #expect(defaults.persistentDomain(forName: domain)?["AppleLanguages"] == nil)
     }
 
     @Test(arguments: AppLanguage.allCases)
     func eachLanguageRoundTrips(_ language: AppLanguage) {
-        #expect(AppLanguage(storedPreferences: [language.rawValue]) == language)
+        #expect(AppLanguage(storedPreferences: language.storedPreferences) == language)
     }
 
-    @Test(arguments: AppLanguage.allCases)
+    static let shippedLanguages = AppLanguage.allCases.filter { $0 != .system }
+
+    @Test(arguments: shippedLanguages)
     func eachChoiceLaunchesIntoItsOwnLocalization(_ language: AppLanguage) {
         let shipped = ["en", "de", "es", "fr", "ja", "ko", "pt", "ru", "zh-Hans"]
         #expect(
@@ -156,7 +157,7 @@ struct LanguageTests {
 
     // MARK: The shipped catalogs
 
-    @Test(arguments: AppLanguage.allCases)
+    @Test(arguments: shippedLanguages)
     func pluralFormsAreSelectedAtRuntime(_ language: AppLanguage) throws {
         let (one, two) = try #require(Self.windows[language], "every language has plural forms to check")
         let bundle = try Self.strings(for: language)
@@ -166,7 +167,7 @@ struct LanguageTests {
         #expect(String(localized: "\(pair) windows", bundle: bundle, locale: locale) == two)
     }
 
-    @Test(arguments: AppLanguage.allCases)
+    @Test(arguments: shippedLanguages)
     func mixedStringAndCountArgumentsSurviveTranslation(_ language: AppLanguage) throws {
         let bundle = try Self.strings(for: language)
         let size = "5 MB"
@@ -179,7 +180,7 @@ struct LanguageTests {
         #expect(!text.contains("%@"))
     }
 
-    @Test(arguments: AppLanguage.allCases)
+    @Test(arguments: shippedLanguages)
     func theCameraPrivacyPromptLoads(_ language: AppLanguage) throws {
         let prompt = try Self.strings(for: language)
             .localizedString(forKey: "NSCameraUsageDescription", value: nil, table: "InfoPlist")
@@ -194,7 +195,7 @@ struct LanguageTests {
         #expect(label == (language == .french ? term.french : term.key))
     }
 
-    @Test(arguments: AppLanguage.allCases, contextualLabels)
+    @Test(arguments: shippedLanguages, contextualLabels)
     func aContextualKeyResolvesInItsContext(_ language: AppLanguage, _ label: ContextualLabel) throws {
         let bundle = try Self.strings(for: language)
         let expected =

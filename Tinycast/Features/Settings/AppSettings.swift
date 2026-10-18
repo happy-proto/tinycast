@@ -222,7 +222,7 @@ final class AppSettings {
 
     /// The per-app key System Settings writes too, so the two never disagree.
     var language: AppLanguage {
-        didSet { defaults.set([language.rawValue], forKey: Key.language.rawValue) }
+        didSet { defaults.set(language.storedPreferences, forKey: Key.language.rawValue) }
     }
 
     /// Which separators the calculator reads and writes; `.system` follows Language & Region.
@@ -851,18 +851,17 @@ final class AppSettings {
         if self[keyPath: property] != value { self[keyPath: property] = value }
     }
 
-    /// With no per-app list the bundle follows macOS's languages, so this runs before any lookup.
     static func pinLanguage() {
         let defaults = UserDefaults.standard
         let language = storedLanguage(in: defaults, domain: Bundle.main.bundleIdentifier)
-        defaults.set([language.rawValue], forKey: Key.language.rawValue)
+        defaults.set(language.storedPreferences, forKey: Key.language.rawValue)
     }
 
     /// The app's own domain only: a plain read falls through to the global list.
     private static func storedLanguage(in defaults: UserDefaults, domain: String?) -> AppLanguage {
         AppLanguage(
             storedPreferences: domain.flatMap(defaults.persistentDomain(forName:))?[Key.language.rawValue]
-                as? [String], systemPreferences: SystemLanguages.preferred)
+                as? [String])
     }
 
     init(defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
