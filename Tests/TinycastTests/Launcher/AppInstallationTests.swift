@@ -228,6 +228,19 @@ struct AppInstallationTests {
         #expect(launcher.results("SystemLanguageFixture").entries.contains { $0.bundleID == app.bundleID })
     }
 
+    @Test func unscopedDisplayNamesAreSearchable() async throws {
+        let launcher = try Launcher()
+        let url = launcher.root.appending(path: "Thunder.app", directoryHint: .isDirectory)
+        let id = "com.tinycast.thunder-fixture"
+        try Self.writeApp(at: url, id: id, version: "1.0")
+        try Self.writePlist(
+            ["CFBundleDisplayName": "迅雷"], to: url.appending(path: "Contents/Resources/InfoPlist.strings"))
+        await launcher.scan(scopes: [url])
+        for query in ["迅雷", "xunlei", "Thunder"] {
+            #expect(launcher.results(query).entries.first { $0.bundleID == id }?.name == "迅雷")
+        }
+    }
+
     @Test func theIndexUsesSystemLanguageWhenFoundationResolvesTheInterfaceName() async throws {
         let launcher = try Launcher(systemLanguages: ["ru"])
         let app = try LocalizedApp(in: launcher.root, systemLanguage: "ru", interfaceLanguage: "en")

@@ -61,48 +61,6 @@ struct AppNameTests {
     }
 
     @Test(arguments: [
-        (
-            ["zh-Hans-US"],
-            [
-                "zh-Hans-US", "zh_Hans_US", "zh-Hans", "zh_Hans", "zh-US", "zh_US", "zh-CN", "zh_CN", "zh",
-                "en"
-            ]
-        ),
-        (
-            ["zh-Hant-HK"],
-            [
-                "zh-Hant-HK", "zh_Hant_HK", "zh-Hant", "zh_Hant", "zh-HK", "zh_HK", "zh-TW", "zh_TW", "zh",
-                "en"
-            ]
-        ),
-        (["pt-BR"], ["pt-BR", "pt_BR", "pt", "en"]),
-        (["nb-NO"], ["nb-NO", "nb_NO", "nb", "no", "en"]),
-        (["nb"], ["nb", "no", "en"]),
-        (["nb-NO", "nb", "no"], ["nb-NO", "nb_NO", "nb", "no", "en"]),
-        (["nn-NO"], ["nn-NO", "nn_NO", "nn", "en"])
-    ])
-    func resourceLookupUsesPreferredTagsAndTheirOrderedAliases(_ preferred: [String], _ expected: [String]) {
-        #expect(BundleLocalization.indexedLanguages(preferred) == expected)
-    }
-
-    @Test(arguments: [
-        ("zh-Hans-CN", "zh_CN"), ("zh-Hans-HK", "zh_CN"), ("zh-Hant-CN", "zh_TW"),
-        ("zh-Hans", "zh_CN"), ("zh-Hant-TW", "zh_TW")
-    ])
-    func chineseScriptVariantsFindTheirTable(_ language: String, _ region: String) {
-        #expect(BundleLocalization.indexedLanguages([language]).contains(region))
-    }
-
-    @Test(arguments: [("zh-Hans-HK", "zh_HK"), ("zh-Hant-CN", "zh_CN"), ("zh-Hant-TW", "zh_CN")])
-    func chineseVariantsSkipARegionFromTheOtherScript(_ language: String, _ region: String) {
-        #expect(!BundleLocalization.indexedLanguages([language]).contains(region))
-    }
-
-    @Test func englishIsTheLastSearchableName() {
-        #expect(BundleLocalization.indexedLanguages(["zh-Hans-CN"]).last == "en")
-    }
-
-    @Test(arguments: [
         (["nb-NO"], "en", ["Kalkulator", "Calculator"]),
         (["de-DE", "nb-NO"], "en", ["Rechner", "Kalkulator", "Calculator"]),
         (["en-US"], "en", ["Calculator"]),
@@ -167,6 +125,10 @@ struct AppNameTests {
     }
 
     @Test(arguments: [
+        ("zh-Hant-HK", ["活動監視器", "Activity Monitor"]),
+        ("zh-Hans-HK", ["活动监视器", "Activity Monitor"]),
+        ("zh-Hant-CN", ["活動監視器", "Activity Monitor"]),
+        ("zh-Hant-TW", ["活動監視器", "Activity Monitor"]),
         ("zh-Hans-CN", ["活动监视器", "Activity Monitor"]),
         ("zh-Hans-US", ["活动监视器", "Activity Monitor"]),
         ("zh-Hant-US", ["活動監視器", "Activity Monitor"]),
@@ -232,6 +194,27 @@ struct AppNameTests {
 
     private var calculatorTable: [String: [String: String]] {
         ["no": ["CFBundleDisplayName": "Kalkulator"], "de": ["CFBundleDisplayName": "Rechner"]]
+    }
+
+    @Test func scriptAndRegionalFallbacks() throws {
+        let scratch = try ScratchDirectory("localized-names")
+        let notes = scratch.url.appending(path: "Notes.app")
+        try writeDisplayName("Beleške", language: "sr-Latn", in: notes)
+        #expect(names(of: notes, preferred: ["sr-Latn-RS"]) == ["Beleške", "Notes"])
+        let music = scratch.url.appending(path: "NetEaseMusic.app")
+        try writeDisplayName("网易云音乐", language: "zh-Hans", in: music)
+        #expect(names(of: music, preferred: ["zh-Hans-CN"]) == ["网易云音乐", "NetEaseMusic"])
+        let base = try localizedBundle(
+            "Beleške.app", in: scratch, table: ["en": ["CFBundleName": "Notes"]])
+        #expect(names(of: base, preferred: ["sr-Latn-RS"], region: "sr-Latn") == ["Beleške", "Notes"])
+        let app = try localizedBundle(
+            "Name.app", in: scratch,
+            table: [
+                "fr": ["CFBundleName": "Nom"], "es_419": ["CFBundleName": "Nombre"],
+                "en": ["CFBundleName": "Name"]
+            ])
+        #expect(names(of: app, preferred: ["ja-JP", "fr-FR"]) == ["Nom", "Name"])
+        #expect(names(of: app, preferred: ["es-MX"]) == ["Nombre", "Name"])
     }
 
     private func localizedBundle(
