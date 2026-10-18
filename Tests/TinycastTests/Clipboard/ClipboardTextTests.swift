@@ -1,8 +1,6 @@
-import CoreText
 import Foundation
-import ImageIO
+import SQLite3
 import Testing
-import UniformTypeIdentifiers
 
 @testable import Tinycast
 
@@ -14,141 +12,6 @@ struct ClipboardTextTests {
         scratch = try ScratchDirectory("clipboard-text")
     }
 
-    // MARK: Extraction
-
-    @Test func imageTextIsRecognized() async throws {
-        let url = try Self.receipt(in: scratch)
-        let text = try await ClipboardTextExtractor.extract(at: url, isPDF: false)
-        #expect(text.localizedCaseInsensitiveContains("ALPINE RECEIPT 7391"))
-    }
-
-    @Test func pdfKeepsEmbeddedTextAndRecognizesScannedPages() async throws {
-        let url = scratch.url.appending(path: "mixed.pdf")
-        try Self.writePDF(to: url, text: "EMBEDDED INVOICE 4826", scan: Self.receiptCanvas().image())
-        let text = try await ClipboardTextExtractor.extract(at: url, isPDF: true)
-        #expect(text.contains("EMBEDDED INVOICE 4826"))
-        #expect(text.contains("7391"))
-        #expect(text.utf8.count <= ClipboardTextExtractor.maximumTextBytes)
-    }
-
-    @Test func smallTextSurvivesTallScreenshotDownsampling() async throws {
-        let canvas = try Canvas(width: 2000, height: 5000)
-        canvas.draw("ALPINE RECEIPT 7391")
-        let url = try canvas.writePNG(to: scratch.url.appending(path: "tall.png"))
-        let text = try await ClipboardTextExtractor.extract(at: url, isPDF: false)
-        #expect(text.contains("7391"))
-    }
-
-    @Test func aLineWhereTwoStripsOverlapIsReadOnce() async throws {
-        let canvas = try Canvas(width: 1170, height: 2532)
-        canvas.draw("OVERLAP LINE 5150", at: CGPoint(x: 40, y: 600))
-        let url = try canvas.writePNG(to: scratch.url.appending(path: "phone.png"))
-        let text = try await ClipboardTextExtractor.extract(at: url, isPDF: false)
-        #expect(text.components(separatedBy: "5150").count == 2)
-    }
-
-    @Test func aLineWiderThanTheStripLimitStaysWhole() async throws {
-        let canvas = try Canvas(width: 3456, height: 2234)
-        canvas.draw(
-            "FIRSTWORD alpha bravo charlie delta echo foxtrot golf hotel india juliet LASTWORD", size: 76)
-        let url = try canvas.writePNG(to: scratch.url.appending(path: "wide.png"))
-        let text = try await ClipboardTextExtractor.extract(at: url, isPDF: false)
-        #expect(text.split(separator: "\n").contains { $0.contains("FIRSTWORD") && $0.contains("LASTWORD") })
-    }
-
-    @Test func aDeletedFileCompletesEmpty() async throws {
-        let text = try await ClipboardTextExtractor.extract(
-            at: scratch.url.appending(path: "missing.pdf"), isPDF: true)
-        #expect(text.isEmpty)
-    }
-
-    @Test func anUnreadableFileThrowsSoItIsRetried() async throws {
-        let locked = scratch.url.appending(path: "locked", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
-        try Data().write(to: locked.appending(path: "scan.png"))
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
-        defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
-        }
-
-        let error = await #expect(throws: CocoaError.self) {
-            try await ClipboardTextExtractor.extract(at: locked.appending(path: "scan.png"), isPDF: false)
-        }
-        #expect(error?.code == .fileReadNoPermission)
-    }
-
-    @Test func cancelledExtractionThrows() async throws {
-        let url = try Self.receipt(in: scratch)
-        let extraction = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            return try await ClipboardTextExtractor.extract(at: url, isPDF: false)
-        }
-        await #expect(throws: CancellationError.self) { try await extraction.value }
-    }
-
-    // MARK: Fixtures
-
-    struct Canvas {
-        let context: CGContext
-
-        init(width: Int, height: Int) throws {
-            context = try #require(
-                CGContext(
-                    data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        }
-
-        func draw(_ text: String, at origin: CGPoint = CGPoint(x: 40, y: 150), size: CGFloat = 48) {
-            Self.draw(text, in: context, at: origin, size: size)
-        }
-
-        func image() throws -> CGImage {
-            try #require(context.makeImage())
-        }
-
-        func writePNG(to url: URL) throws -> URL {
-            let destination = try #require(
-                CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
-            CGImageDestinationAddImage(destination, try image(), nil)
-            try #require(CGImageDestinationFinalize(destination))
-            return url
-        }
-
-        static func draw(_ text: String, in context: CGContext, at origin: CGPoint, size: CGFloat) {
-            let font = CTFontCreateWithName("Helvetica" as CFString, size, nil)
-            let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font]
-            let line = CTLineCreateWithAttributedString(
-                NSAttributedString(string: text, attributes: attributes))
-            context.textPosition = origin
-            CTLineDraw(line, context)
-        }
-    }
-
-    static func receiptCanvas() throws -> Canvas {
-        let canvas = try Canvas(width: 1000, height: 300)
-        canvas.draw("ALPINE RECEIPT 7391")
-        return canvas
-    }
-
-    static func receipt(in scratch: ScratchDirectory) throws -> URL {
-        try receiptCanvas().writePNG(to: scratch.url.appending(path: "scan.png"))
-    }
-
-    static func writePDF(to url: URL, text: String, scan: CGImage) throws {
-        var box = CGRect(x: 0, y: 0, width: 1000, height: 300)
-        let consumer = try #require(CGDataConsumer(url: url as CFURL))
-        let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
-        context.beginPDFPage(nil)
-        Canvas.draw(text, in: context, at: CGPoint(x: 40, y: 150), size: 48)
-        context.endPDFPage()
-        context.beginPDFPage(nil)
-        context.draw(scan, in: box)
-        context.endPDFPage()
-        context.closePDF()
-    }
-
     // MARK: Search
 
     static func settledSearch(
@@ -157,5 +20,156 @@ struct ClipboardTextTests {
         _ = store.search(query, filter: filter)
         await store.textSearchTask?.value
         return store.search(query, filter: filter)
+    }
+
+    @Test func aDisabledStoreDoesNoExtractionWork() throws {
+        let (store, invoice) = try history()
+        #expect(!store.textSearchEnabled)
+        #expect(store.nextExtractionItem() == nil)
+        #expect(try !Self.hasExtractionTable(at: store.dbURL))
+        #expect(store.search("invoice", filter: .all).first?.id == invoice.id)
+    }
+
+    @Test func enablingBackfillsExistingHistory() throws {
+        let (store, invoice) = try history()
+        try #require(store.setTextSearchEnabled(true))
+        #expect(store.nextExtractionItem()?.id == invoice.id)
+    }
+
+    @Test func recognizedTextIsSearchableWithoutChangingTheClip() async throws {
+        let (store, invoice) = try history()
+        try #require(store.setTextSearchEnabled(true))
+        #expect(
+            store.setExtractedText(
+                "Receipt ZX https://example.com", for: invoice, generation: store.extractionGeneration))
+
+        #expect(store.search("Receipt", filter: .all).isEmpty)
+        let settled = await Self.settledSearch("Receipt", filter: .all, in: store)
+        #expect(settled.first?.id == invoice.id)
+        #expect(store.items.first?.text == invoice.text)
+        #expect(await Self.settledSearch("Receipt", filter: .link, in: store).isEmpty)
+        #expect(await Self.settledSearch("Receipt", filter: .text, in: store).isEmpty)
+        #expect(await Self.settledSearch("zx", filter: .file, in: store).contains { $0.id == invoice.id })
+    }
+
+    @Test func pinningAndUnpinningKeepTheOCRMatchSynchronously() async throws {
+        let (store, invoice) = try recognizedHistory()
+        #expect(await Self.settledSearch("Receipt", filter: .all, in: store).first?.id == invoice.id)
+
+        store.togglePinned(invoice)
+        #expect(store.search("Receipt", filter: .all).first?.isPinned == true)
+        #expect(await Self.settledSearch("Receipt", filter: .all, in: store).first?.isPinned == true)
+
+        store.togglePinned(try #require(store.items.first))
+        #expect(store.search("Receipt", filter: .all).first?.id == invoice.id)
+        await store.textSearchTask?.value
+    }
+
+    @Test func aPromotedOCRMatchComesFirst() async throws {
+        let (store, invoice) = try recognizedHistory()
+        store.addText("newest", sourceBundleID: nil)
+        store.promote(invoice)
+        #expect(await Self.settledSearch("Receipt", filter: .all, in: store).first?.id == invoice.id)
+    }
+
+    @Test func turningSearchOffDropsOCRMatchesAndKeepsOrdinarySearch() async throws {
+        let (store, invoice) = try recognizedHistory()
+        #expect(await Self.settledSearch("Receipt", filter: .all, in: store).first?.id == invoice.id)
+
+        try #require(store.setTextSearchEnabled(false))
+        #expect(store.search("Receipt", filter: .all).isEmpty)
+        #expect(store.search("invoice", filter: .all).first?.id == invoice.id)
+    }
+
+    @Test func reopeningNeitherOptsInNorRestartsExtraction() async throws {
+        let (store, invoice) = try recognizedHistory()
+        try #require(store.setTextSearchEnabled(false))
+        store.addText("new while off", sourceBundleID: nil)
+        store.promote(try #require(store.items.first { $0.id == invoice.id }))
+
+        store.close()
+        store.open()
+        store.load()
+        #expect(!store.textSearchEnabled)
+        #expect(store.nextExtractionItem() == nil)
+
+        try #require(store.setTextSearchEnabled(true))
+        #expect(store.nextExtractionItem() == nil)
+        #expect(await Self.settledSearch("Receipt", filter: .all, in: store).first?.id == invoice.id)
+    }
+
+    @Test func deletingAClipDropsItsMatchesAndRejectsLateText() async throws {
+        let (store, invoice) = try recognizedHistory()
+        #expect(await Self.settledSearch("Receipt", filter: .all, in: store).first?.id == invoice.id)
+
+        store.remove(invoice)
+        #expect(store.search("Receipt", filter: .all).isEmpty)
+        #expect(!store.setExtractedText("late", for: invoice, generation: store.extractionGeneration))
+        await store.textSearchTask?.value
+    }
+
+    @Test func retentionDropsACachedMatchOutsideTheResidentWindow() async throws {
+        let (store, _) = try recognizedHistory()
+        let old = ClipboardItem(
+            imagePath: "/tmp/old.png", createdAt: Date().addingTimeInterval(-86_400 * 7), sourceBundleID: nil)
+        store.importEntries([old] + (0..<1005).map { ClipboardItem(text: "new \($0)", sourceBundleID: nil) })
+        try #require(!store.items.contains { $0.id == old.id })
+        try #require(
+            store.setExtractedText("archive document", for: old, generation: store.extractionGeneration))
+        #expect(await Self.settledSearch("archive", filter: .image, in: store).first?.id == old.id)
+
+        store.maxAge = 86_400
+        store.enforceLimits()
+        #expect(store.search("archive", filter: .image).isEmpty)
+        await store.textSearchTask?.value
+    }
+
+    @Test func clearingDiscardsLateExtractionAndSearch() async throws {
+        let (store, _) = try recognizedHistory()
+        store.addFiles(["/tmp/pinned.pdf"], sourceBundleID: nil)
+        let pinned = try #require(store.items.first)
+        store.togglePinned(pinned)
+        _ = store.search("Receipt", filter: .all)
+        let pending = try #require(store.textSearchTask)
+        let generation = store.extractionGeneration
+
+        store.clearAll()
+        try #require(store.items.contains { $0.id == pinned.id })
+        #expect(!store.setExtractedText("late", for: pinned, generation: generation))
+        // A filter that starts no OCR query leaves a cache the stale query would publish to.
+        _ = store.search("Receipt", filter: .text)
+        await confirmation(expectedCount: 0) { published in
+            store.onSearchResultsChanged = { _, _, _ in published() }
+            await pending.value
+            store.onSearchResultsChanged = nil
+        }
+        #expect(store.setExtractedText("late", for: pinned, generation: store.extractionGeneration))
+    }
+
+    private func history() throws -> (ClipboardStore, ClipboardItem) {
+        let store = ClipboardStore(directory: scratch.url.appending(path: "history"))
+        store.maxAge = ClipboardRetention.forever.maxAge
+        store.addFiles(["/tmp/invoice.pdf"], sourceBundleID: nil)
+        return (store, try #require(store.items.first))
+    }
+
+    private func recognizedHistory() throws -> (ClipboardStore, ClipboardItem) {
+        let (store, invoice) = try history()
+        try #require(store.setTextSearchEnabled(true))
+        try #require(
+            store.setExtractedText(
+                "Receipt ZX https://example.com", for: invoice, generation: store.extractionGeneration))
+        return (store, invoice)
+    }
+
+    private static func hasExtractionTable(at url: URL) throws -> Bool {
+        var db: OpaquePointer?
+        defer { sqlite3_close_v2(db) }
+        try #require(sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let query = "SELECT name FROM sqlite_master WHERE name = 'item_text'"
+        try #require(sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK)
+        return sqlite3_step(statement) == SQLITE_ROW
     }
 }

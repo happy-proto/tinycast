@@ -1,0 +1,25 @@
+name: OCR
+options:
+  deploymentTarget:
+    macOS: "26.0"
+targets:
+  OCR:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tinycast/Features/Clipboard/Service/ClipboardTextExtractor.swift
+      - Tests/TinycastTests/Support/ScratchDirectory.swift
+      - Tests/TinycastTests/Clipboard/ClipboardOCRTests.swift
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.abueammar.tinycast.dev.ocr-tests
+schemes:
+  OCR:
+    build:
+      targets:
+        OCR: [test]
+    test:
+      targets: [OCR]
