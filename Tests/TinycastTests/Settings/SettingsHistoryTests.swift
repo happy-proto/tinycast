@@ -5,6 +5,22 @@ import Testing
 
 @MainActor
 struct SettingsHistoryTests {
+    @Test func localizationPreservesTargetIdentity() {
+        let calendar = SettingsAnchor(
+            tab: .calendar, title: LocalizedStringResource("Calendar", defaultValue: "日历"))
+        let calendars = SettingsAnchor(
+            tab: .calendar, title: LocalizedStringResource("Calendars", defaultValue: "日历"))
+        #expect(calendar.title == calendars.title)
+        #expect(calendar != calendars)
+
+        let english = SettingsSearchEntry(.generalGeneral, "Language")
+        let chinese = SettingsSearchEntry(
+            .generalGeneral, LocalizedStringResource("Language", defaultValue: "语言"))
+        #expect(english.title != chinese.title)
+        #expect(english.target == chinese.target)
+        #expect(english.id == chinese.id)
+    }
+
     @Test func selectingAPaneLeavesTheInitialPaneBehind() {
         var history = SettingsHistory(current: .general)
         #expect(!history.canGoBack)
